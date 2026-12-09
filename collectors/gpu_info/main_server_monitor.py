@@ -45,7 +45,7 @@ CONFIG = {
     "FORCE_RUN": 0,
     "SCRIPT_TIMEOUT": 30,
     "HOST_IP": "",
-    "ENABLE_DEVICE_ID": "0",
+    "ENABLE_DEVICE_ID": 0,
 }
 
 
@@ -64,13 +64,12 @@ def load_env_conf():
             if k in CONFIG:
                 CONFIG[k] = v
     # 类型转换
-    for key in ("INTERVAL_SECONDS", "FORCE_RUN", "SCRIPT_TIMEOUT"):
+    for key in ("INTERVAL_SECONDS", "FORCE_RUN", "SCRIPT_TIMEOUT", "ENABLE_DEVICE_ID"):
         try:
             CONFIG[key] = int(CONFIG[key])
         except (TypeError, ValueError):
             print("[warn] %s 配置非法, 使用默认值: %s" % (key, CONFIG[key]), file=sys.stderr)
             CONFIG[key] = 30 if key != "FORCE_RUN" else 0
-    os.environ["ENABLE_DEVICE_ID"] = str(CONFIG.get("ENABLE_DEVICE_ID", "0"))
 
 
 def log(msg):
@@ -148,12 +147,15 @@ def get_primary_ip():
 # ---------------- GPU 厂商检测 ----------------
 # 厂商标识: (检测命令/文件, 匹配函数, vendor 脚本相对路径)
 VENDOR_RULES = [
-    # NVIDIA: nvidia-smi 在 PATH
-    ("which nvidia-smi", lambda out: "nvidia-smi" in out,
-     "nvidia/nvidia_gpu_info.py", "nvidia"),
+    # ⚠️ 厂商专有 SMI 必须在 nvidia-smi 之前! 部分国产卡(沐曦等)装有
+    # /usr/local/bin/nvidia-smi 兼容 stub(转发到 mx-smi, 输出 "GPU#N MXC550" 格式),
+    # which nvidia-smi 命中会导致误判 vendor=nvidia → NVIDIA 脚本解析失败 → 0 卡。
     # 华为昇腾: npu-smi
     ("which npu-smi", lambda out: "npu-smi" in out,
      "huawei/ascend_910c_info.py", "ascend"),
+    # 寒武纪: cnmon
+    ("which cnmon", lambda out: "cnmon" in out,
+     "cambricon/cambricon_mlu590_info.py", "cambricon"),
     # 天数智芯: ixsmi (可能在 corex 目录, 用 find)
     ("find /usr/local -maxdepth 3 -name ixsmi 2>/dev/null | head -1",
      lambda out: "ixsmi" in out,
@@ -179,18 +181,46 @@ VENDOR_RULES = [
     # 燧原: efsmi
     ("which efsmi", lambda out: "efsmi" in out,
      "suiyuan/enflame_s60_info.py", "enflame"),
+    # NVIDIA: nvidia-smi (放最后, 防国产卡 stub 误判)
+    ("which nvidia-smi", lambda out: "nvidia-smi" in out,
+     "nvidia/nvidia_gpu_info.py", "nvidia"),
 ]
 
 
 def detect_gpu_vendor():
     """返回 (vendor 名, 脚本相对路径) 或 (None, None)"""
-    # 先走 SMI 工具检测
+    # 0) sysfs 优先：AMD(0x1002) 与海光(0x1d94) 共用 rocm-smi/amdgpu 栈，光看 SMI 名字区分不了，
+    #    必须按 PCI vendor 判。只认「有独立显存 ≥8GiB」的 0x1002 设备，避免把 NVIDIA 机器上的
+    #    AMD 集显（Raphael iGPU，同样报 0x1002）误判成 GPU 卡（2026-10-27 某次 W7900D 现场事故）。
+    try:
+        for d in sorted(os.listdir("/sys/class/drm/")):
+            if not (d.startswith("card") and d[4:].isdigit()):
+                continue
+            dev_dir = "/sys/class/drm/%s/device" % d
+            try:
+                with open(os.path.join(dev_dir, "vendor")) as f:
+                    pci_vendor = f.read().strip()
+            except Exception:
+                continue
+            if pci_vendor == "0x1d94":
+                return "hygon", "haiguang/hygon_bw1000_info.py"
+            if pci_vendor == "0x1002":
+                try:
+                    with open(os.path.join(dev_dir, "mem_info_vram_total")) as f:
+                        vram = float(f.read().strip() or 0)
+                except Exception:
+                    vram = 0.0
+                if vram >= 8 * 1024 ** 3:
+                    return "amd", "amd/amd_radeon_info.py"
+    except Exception:
+        pass
+    # 1) 厂商专有 SMI 检测
     for rule in VENDOR_RULES:
         cmd, match, script, vendor = rule[:4]
         out = run_cmd(cmd, timeout=10)
         if match(out):
             return vendor, script
-    # 海光 sysfs 兜底: vendor 0x1d94
+    # 2) 海光 sysfs 兜底: vendor 0x1d94（老内核 drm 目录结构差异时再兜一次）
     try:
         for d in os.listdir("/sys/class/drm/"):
             if d.startswith("card") and d[4:].isdigit():
@@ -231,6 +261,11 @@ def collect_gpu(vendor, script):
 def build_payload(gpus, vendor):
     """组装上报数据"""
     gpus = [add_standard_metric_names(g) for g in gpus]
+    if not CONFIG.get("ENABLE_DEVICE_ID"):
+        for gpu in gpus:
+            gpu.pop("gpu_sn", None)
+            gpu.pop("gpu_uuid", None)
+            gpu.pop("unique_id", None)
     total = 0
     used = 0
     free = 0
@@ -239,6 +274,8 @@ def build_payload(gpus, vendor):
     memory_ratio_sum = 0.0
     power_sum = 0.0
     temperature_sum = 0.0
+    power_count = 0
+    temperature_count = 0
     n = len(gpus)
     for g in gpus:
         total += g.get("gpu_memory_total_bytes", g.get("memory_total_bytes", 0))
@@ -247,12 +284,16 @@ def build_payload(gpus, vendor):
         util_sum += g.get("gpu_utilization_percent", 0)
         util_ratio_sum += g.get("gpu_utilization_ratio", 0)
         memory_ratio_sum += g.get("gpu_memory_usage_ratio", g.get("memory_usage_ratio", 0))
-        power_sum += g.get("gpu_power_usage_watts", g.get("power_watts", 0))
-        temperature_sum += g.get("gpu_temperature", g.get("temperature_c", 0))
+        if g.get("gpu_power_metrics_available", True):
+            power_sum += g.get("gpu_power_usage_watts", g.get("power_watts", 0))
+            power_count += 1
+        if g.get("gpu_temperature_metrics_available", True):
+            temperature_sum += g.get("gpu_temperature", g.get("temperature_c", 0))
+            temperature_count += 1
     avg_util_ratio = round(util_ratio_sum / n, 4) if n else 0.0
     avg_memory_ratio = round(memory_ratio_sum / n, 4) if n else 0.0
-    avg_power = round(power_sum / n, 2) if n else 0.0
-    avg_temperature = round(temperature_sum / n, 2) if n else 0.0
+    avg_power = round(power_sum / power_count, 2) if power_count else 0.0
+    avg_temperature = round(temperature_sum / temperature_count, 2) if temperature_count else 0.0
     return {
         "hostname": socket.gethostname(),
         "ip": get_primary_ip(),
@@ -267,6 +308,8 @@ def build_payload(gpus, vendor):
         "avg_gpu_utilization_ratio": avg_util_ratio,
         "avg_gpu_power_usage_watts": avg_power,
         "avg_gpu_temperature": avg_temperature,
+        "gpu_power_metrics_available_count": power_count,
+        "gpu_temperature_metrics_available_count": temperature_count,
         "memory_total_bytes": total,
         "memory_used_bytes": used,
         "memory_usage_ratio": round(used / total, 4) if total else 0.0,
@@ -315,8 +358,11 @@ def main():
         if not vendor:
             log("[exit] 未检测到 GPU, 不采集, 退出。")
             sys.exit(0)
-    elif not vendor:
-        log("[warn] FORCE_RUN=1 但未检测到 GPU 厂商")
+    if not vendor or not script:
+        # FORCE_RUN only bypasses the physical-machine check. Collection still
+        # requires a detected vendor adapter.
+        log("[exit] 未检测到受支持的 GPU 厂商或采集脚本。")
+        sys.exit(1)
 
     log("开始每 %ds 采集上报一次 (Ctrl+C 退出)" % CONFIG["INTERVAL_SECONDS"])
     while True:

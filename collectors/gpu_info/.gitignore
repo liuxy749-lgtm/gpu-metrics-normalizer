@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+*.before-*
+dist/*.tar.gz
+dist/*.sha256
+env.local.conf
+*.log

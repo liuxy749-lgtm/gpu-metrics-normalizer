@@ -24,15 +24,29 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gpu_model_mapping import normalize_gpu_type, add_standard_metric_names
+from gpu_process import attach_process_counts
 
 
 def find_ixsmi():
-    """自动发现 ixsmi 二进制路径（选版本号最高的 corex）"""
+    """自动发现 ixsmi 二进制路径。
+
+    优先级: ① 系统默认软链 /usr/local/corex/bin/ixsmi (readlink 指向匹配 driver
+    的版本, lib 用 realpath 解析); ② 可执行的 corex-*/bin/ixsmi 中版本最高者;
+    ③ PATH 兜底。跳过 os.access 不可执行的目录(如残留 4.1.2 目录损坏)。
+    """
+    default_link = "/usr/local/corex/bin/ixsmi"
+    if os.path.exists(default_link) and os.access(default_link, os.X_OK):
+        real = os.path.realpath(default_link)
+        lib_dir = os.path.join(os.path.dirname(os.path.dirname(real)), "lib")
+        if not os.path.isdir(lib_dir):
+            lib_dir = os.path.join(os.path.dirname(os.path.dirname(default_link)), "lib")
+        return default_link, lib_dir
     cands = []
     for p in glob.glob("/usr/local/corex-*/bin/ixsmi"):
         m = re.search(r"corex-([\d.]+(?:\.\d+)?)", p)
         ver = m.group(1) if m else "0"
-        cands.append((ver, p))
+        if os.access(p, os.X_OK):
+            cands.append((ver, p))
     if not cands:
         # 兜底: PATH 里找
         for p in ("/usr/bin/ixsmi", "/usr/local/bin/ixsmi"):
@@ -110,6 +124,7 @@ def collect():
                  to_float(power), to_float(temp), name, sn=serial, uuid=uuid)
         g["index"] = idx
         gpus.append(g)
+    attach_process_counts("tianshu", gpus)
     return gpus
 
 

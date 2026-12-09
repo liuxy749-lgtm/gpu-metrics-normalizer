@@ -1,5 +1,7 @@
 # Vendor Matrix
 
+> 本表描述 **OTel exporter 指标归一化**的适配情况；主机侧 JSON/Prometheus 采集脚本的支持范围见 [collectors/gpu_info/README.md](../collectors/gpu_info/README.md)。
+
 > 端口说明：表中的端口是部署时常见的采集端口示例，不代表厂商 exporter 的固定默认端口。实际端口应以你的 exporter 启动参数和 OTel `targets` 配置为准。
 
 | 厂商 | 型号/系列 | exporter | 已验证版本 / 镜像标签 | 采集端口示例 | 配置片段 | 原始指标映射完整度 | 归一化输出 | 状态 |

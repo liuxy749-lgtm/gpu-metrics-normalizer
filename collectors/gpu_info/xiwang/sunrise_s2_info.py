@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gpu_model_mapping import normalize_gpu_type, add_standard_metric_names
+from gpu_process import attach_process_counts
 
 
 def run_cmd(cmd, timeout=25):
@@ -101,6 +102,7 @@ def collect():
             i += 2
             continue
         i += 1
+    attach_process_counts("xiwang", gpus)
     return gpus
 
 

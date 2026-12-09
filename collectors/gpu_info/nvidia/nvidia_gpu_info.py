@@ -16,6 +16,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gpu_model_mapping import normalize_gpu_type, add_standard_metric_names
+from gpu_process import attach_process_counts
 
 FIELDS = (
     "index,name,serial,uuid,memory.total,memory.used,memory.free,"
@@ -71,8 +72,12 @@ def collect():
          util_gpu, util_mem, power, temp) = parts[:11]
         g = base(to_float(util_gpu), to_float(mem_used), to_float(mem_total),
                  to_float(power), to_float(temp), name, sn=serial, uuid=uuid)
+        unavailable = ("", "N/A", "[N/A]", "Not Supported")
+        g["gpu_power_metrics_available"] = power not in unavailable
+        g["gpu_temperature_metrics_available"] = temp not in unavailable
         g["index"] = idx
         gpus.append(g)
+    attach_process_counts("nvidia", gpus)
     return gpus
 
 

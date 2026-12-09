@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gpu_model_mapping import normalize_gpu_type, add_standard_metric_names
+from gpu_process import attach_process_counts
 
 
 def run_cmd(cmd, timeout=25):
@@ -112,21 +113,27 @@ def collect():
             mu = re.search(r"([-\d.]+)%\s+(\S+)", s2[2])
             if mt and mp and mm and mu:
                 util = float(mu.group(1)); power = float(mp.group(1)); temp = float(mt.group(1))
-                mem_from_summary = float(mm.group(1))
                 mem = memory_info.get(gid, {})
-                mem_total = float(mem.get("total", mem_from_summary))
-                mem_used = float(mem.get("used", 0.0))
+                # The summary `Mem` column is not a reliable total-memory
+                # source. Never fabricate total capacity from it.
+                mem_total = float(mem.get("total", 0.0) or 0.0)
+                mem_used = float(mem.get("used", 0.0) or 0.0)
                 sn = mu.group(2)
                 g = base(util, mem_used, mem_total, power, temp, name, sn=sn)
-                if "free" in mem:
+                memory_available = mem_total > 0
+                if memory_available and "free" in mem:
                     free_b = int(float(mem["free"]) * 1048576)
                     g["memory_free_bytes"] = free_b
                     g["gpu_memory_free_bytes"] = free_b
+                g["memory_metrics_available"] = memory_available
+                if not memory_available:
+                    g["collection_warnings"] = ["memory_detail_unavailable"]
                 g["index"] = gid
                 gpus.append(g)
             i += 2
             continue
         i += 1
+    attach_process_counts("suiyuan", gpus)
     return gpus
 
 
