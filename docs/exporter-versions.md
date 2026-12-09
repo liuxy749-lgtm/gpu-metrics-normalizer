@@ -34,4 +34,4 @@
 
 | 组件 | 版本 | 说明 |
 |---|---|---|
-| `collectors/gpu_info` | `1.1.14` | 与上游 gpu-info 采集端同步；仅依赖 Python 3.6+ 标准库，支持 GPU 指标 exporter（:21001）、主机指标 exporter（:21002）与 13 类厂商 adapter。 |
+| `collectors/gpu_info` | `1.1.15` | 与上游 gpu-info 采集端同步；仅依赖 Python 3.6+ 标准库，支持 GPU 指标 exporter（:21001）、主机指标 exporter（:21002）与 13 类厂商 adapter。 |
