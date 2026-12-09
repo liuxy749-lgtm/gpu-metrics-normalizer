@@ -7,7 +7,7 @@
 - `configs/`：基于各厂商 exporter 的 OTel 指标归一化；
 - `collectors/gpu_info/`：直接调用本机 SMI/sysfs，不依赖厂商私有 SDK 或 exporter。
 
-当前同步版本：`1.1.14`。仅依赖 Python 3.6+ 标准库，不需要 pip 安装依赖。
+当前同步版本：`1.1.15`。仅依赖 Python 3.6+ 标准库，不需要 pip 安装依赖。
 
 ## 组件
 
@@ -30,7 +30,7 @@
 | 寒武纪 | MLU590 | `cambricon/cambricon_mlu590_info.py` | `cnmon` |
 | 天数智芯 | BI-V100/BI-V150/MR-V100/TG-V200 | `tianshu/tianshu_iluvatar_info.py` | `ixsmi` |
 | 摩尔线程 | MTT S5000 | `moer/moer_s5000_info.py` | `mthreads-gmi` |
-| 沐曦 | MetaX C550 | `muxi/muxi_mc550.py` | `mx-smi` |
+| 沐曦 | MetaX C550/C588 | `muxi/muxi_mc550.py` | `mx-smi` |
 | 平头哥 | PPU ZW810E | `pingtouge/ppu_zw810e_info.py` | `ppu-smi` |
 | 昆仑芯 | P800 | `kunlunxin/kunlunxin_p800_info.py` | `xpu-smi` |
 | 清微 | TX81/TX8110 | `qingwei/qingwei_tx81_info.py` | `tsm_smi` |
@@ -131,5 +131,6 @@ bash scripts/build-tar.sh   # 生成 dist/gpu_info-<version>.tar.gz 与 sha256
 ## 说明
 
 - 厂商 adapter 需要对应驱动与 SMI 工具；海光通过 sysfs 采集，不需要 `hy-smi`。
+- 沐曦 C588（`MXC588`，128G）复用 `mx-smi` 两行表格解析，型号归一化为 `沐曦-C588-128G`。
 - 进程指标依赖厂商 SMI 的进程表格式；工具升级后若格式变化，指标会暂时缺失而不是误报为 0。
 - 本目录随根仓库的 OTel 配置一起维护；采集脚本能解析某厂商，不代表 `configs/` 中一定已有对应的归一化配置。

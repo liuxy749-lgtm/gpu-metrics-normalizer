@@ -33,7 +33,7 @@
 | 华为昇腾 | 910B、910C、950DT | `npu-smi` | 已适配 |
 | 天数智芯 | BIV100、BIV150、MRV100、TGV200 | `ixsmi` | 已适配 |
 | 摩尔线程 | S5000 | `mthreads-gmi` | 已适配 |
-| 沐曦 | MC550 | `mx-smi` | 已适配 |
+| 沐曦 | MC550、C588 | `mx-smi` | 已适配 |
 | 昆仑芯 | P800 | `xpu-smi` | 已适配 |
 | 海光 DCU | BW1000、BW1100 | `/sys/class/drm` + `hwmon` | 已适配 |
 | 清微 | TX81/TX8110 | `tsm_smi` | 已适配 |
@@ -42,7 +42,7 @@
 | 曦望 | S2 | `pt_smi` | 已适配脚本；暂无 OTel 配置片段 |
 | 寒武纪 | MLU590 | `cnmon` | 已适配脚本；暂无 OTel 配置片段 |
 
-采集端当前同步版本 `1.1.14`，仅依赖 Python 3.6+ 标准库。`gpu_info_exporter.py` 暴露 `gpu_*`（默认 `:21001/metrics`），`host_info_exporter.py` 暴露 `node_*`（默认 `:21002/metrics`）。
+采集端当前同步版本 `1.1.15`，仅依赖 Python 3.6+ 标准库。`gpu_info_exporter.py` 暴露 `gpu_*`（默认 `:21001/metrics`），`host_info_exporter.py` 暴露 `node_*`（默认 `:21002/metrics`）。
 
 ## 部署拓扑
 
