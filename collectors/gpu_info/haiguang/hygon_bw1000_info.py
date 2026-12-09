@@ -27,12 +27,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gpu_model_mapping import normalize_gpu_type, add_standard_metric_names
+from gpu_process import attach_process_counts
 
 DRM = "/sys/class/drm"
 
 # 海光 (Hygon) PCI ID -> 型号映射; 可按实际机型扩展
 PCI_MODEL = {
     ("0x1d94", "0x6320"): "Hygon BW1000-64G",
+    ("0x1d94", "0x6430"): "BW1100",
 }
 HYGON_VENDOR = "0x1d94"
 
@@ -78,8 +80,12 @@ def collect():
             if hmons:
                 hwmon = os.path.join(hwd, hmons[0])
 
-        temp_c = _read_float(os.path.join(hwmon, "temp1_input")) / 1000.0 if hwmon else 0.0
-        power_w = _read_float(os.path.join(hwmon, "power1_average")) / 1e6 if hwmon else 0.0
+        temp_path = os.path.join(hwmon, "temp1_input") if hwmon else ""
+        power_path = os.path.join(hwmon, "power1_average") if hwmon else ""
+        temp_raw = _read(temp_path) if temp_path else ""
+        power_raw = _read(power_path) if power_path else ""
+        temp_c = float(temp_raw) / 1000.0 if temp_raw else 0.0
+        power_w = float(power_raw) / 1e6 if power_raw else 0.0
         uevent = _read(os.path.join(dev, "uevent"))
         pci = ""
         for line in uevent.splitlines():
@@ -103,9 +109,12 @@ def collect():
             "memory_utilization_percent": round(mem_ratio * 100, 2),
             "power_watts": power_w,
             "temperature_c": temp_c,
+            "gpu_power_metrics_available": bool(power_raw),
+            "gpu_temperature_metrics_available": bool(temp_raw),
             "pci_bus_id": pci,
         }
         gpus.append(add_standard_metric_names(record))
+    attach_process_counts("haiguang", gpus)
     return gpus
 
 

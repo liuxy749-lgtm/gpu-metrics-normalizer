@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gpu_model_mapping import normalize_gpu_type, add_standard_metric_names
+from gpu_process import attach_process_counts
 
 
 def run_cmd(cmd, timeout=25):
@@ -86,6 +87,7 @@ def collect():
             if mu:
                 util = float(mu.group(1)); mem_used = float(mu.group(2)); mem_total = float(mu.group(3))
                 temp = 0.0
+                mt = None
                 if i + 1 < len(lines):
                     mt = re.search(r"(\d+)C", lines[i+1])
                     if mt: temp = float(mt.group(1))
@@ -98,9 +100,12 @@ def collect():
                 mu2 = re.search(r"GPU %s\s*:\s*\S+.*?\(UUID\s*:\s*(\S+)\)" % gid, lu)
                 if mu2: uuid = mu2.group(1)
                 g = base(util, mem_used, mem_total, power, temp, name, uuid=uuid)
+                g["gpu_power_metrics_available"] = mp is not None
+                g["gpu_temperature_metrics_available"] = mt is not None
                 g["index"] = gid
                 gpus.append(g)
         i += 1
+    attach_process_counts("moer", gpus, text)
     return gpus
 
 

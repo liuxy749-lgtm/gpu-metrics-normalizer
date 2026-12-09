@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gpu_model_mapping import normalize_gpu_type, add_standard_metric_names
+from gpu_process import attach_process_counts
 
 
 def run_cmd(cmd, timeout=25):
@@ -72,6 +73,54 @@ def out(gpus):
                      sum(g["memory_free_bytes"] for g in gpus) / 1073741824,
                      sum(g["power_watts"] for g in gpus)))
 
+HEALTH_WORDS = ("OK", "Warning", "Alarm", "Critical", "NA", "Bad")
+
+
+def nums(s):
+    return re.findall(r"-?\d+(?:\.\d+)?", s)
+
+
+def collect_new_layout(lines):
+    """新版 npu-smi（如 Ascend950DT / 25.1.rc2）：
+    Health 独立成列，显存同时给 Memory-Usage 与 HBM-Usage 两段；
+    第一行 | id | name | health | power temp hugepage |
+    第二行 | busid | util mem_used/mem_total hbm_used/hbm_total |
+    Memory 均为 0 时用 HBM 作为显存口径。
+    """
+    gpus = []
+    i = 0
+    while i < len(lines) - 1:
+        s1 = segs(lines[i]); s2 = segs(lines[i + 1])
+        if len(s1) >= 4 and s1[2] in HEALTH_WORDS and len(s2) >= 2:
+            p0 = s1[0].split()
+            if p0 and p0[0].isdigit():
+                gid = p0[0]
+                # 新布局里 ID 与 Name 是两列（s1[1] 才是型号）
+                name = s1[1] if len(s1) >= 2 else ""
+                pt = nums(s1[3]); uu = nums(s2[1])
+                if len(pt) >= 2 and len(uu) >= 3:
+                    power = float(pt[0]); temp = float(pt[1])
+                    util = float(uu[0])
+                    mem_used, mem_total = float(uu[1]), float(uu[2])
+                    if mem_total == 0 and len(uu) >= 5:
+                        mem_used, mem_total = float(uu[3]), float(uu[4])
+                    if mem_total > 0:
+                        sn = ""
+                        b = run_cmd("npu-smi info -t board -i %s" % gid)
+                        ms = re.search(r"Serial Number\s*:\s*(\S+)", b)
+                        if ms:
+                            sn = ms.group(1)
+                        g = base(util, mem_used, mem_total, power, temp, name, sn=sn)
+                        g["gpu_power_metrics_available"] = True
+                        g["gpu_temperature_metrics_available"] = True
+                        g["index"] = gid
+                        gpus.append(g)
+            i += 2
+            continue
+        i += 1
+    return gpus
+
+
 def collect():
     text = run_cmd("npu-smi info")
     gpus = []
@@ -94,6 +143,8 @@ def collect():
                 ms = re.search(r"Serial Number\s*:\s*(\S+)", b)
                 if ms: sn = ms.group(1)
                 g = base(util, mem_used, mem_total, power, temp, name, sn=sn)
+                g["gpu_power_metrics_available"] = p1.group(1) != "-"
+                g["gpu_temperature_metrics_available"] = p1.group(2) != "-"
                 g["index"] = gid
                 gpus.append(g)
             i += 2
@@ -102,7 +153,13 @@ def collect():
     seen = {}
     for g in gpus:
         seen.setdefault(g["index"], g)
-    return [seen[k] for k in sorted(seen, key=lambda x: int(x))]
+    if not seen:
+        # 新版布局（Ascend950DT 等）：Health 独立列 + HBM 显存段
+        for g in collect_new_layout(lines):
+            seen.setdefault(g["index"], g)
+    gpus = [seen[k] for k in sorted(seen, key=lambda x: int(x))]
+    attach_process_counts("huawei", gpus, text)
+    return gpus
 
 
 def main():

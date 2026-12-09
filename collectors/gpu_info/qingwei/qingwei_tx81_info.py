@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from gpu_model_mapping import normalize_gpu_type, add_standard_metric_names
+from gpu_process import attach_process_counts
 
 
 def run_cmd(cmd, timeout=25):
@@ -104,10 +105,14 @@ def collect():
     gpus = []
     for cid in order:
         c = cards[cid]; n = c["n"]
+        # A format change may leave a card header without matching chip rows.
+        if n <= 0:
+            continue
         g = base(c["util"] / n, c["mem_used"], c["mem_total"], c["power"], c["temp"] / n,
                  c["name"] + " (x%dChip)" % n)
         g["index"] = cid
         gpus.append(g)
+    attach_process_counts("qingwei", gpus, text)
     return gpus
 
 

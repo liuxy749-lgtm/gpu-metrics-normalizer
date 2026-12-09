@@ -29,17 +29,20 @@
 | 厂商 | 型号/系列 | 数据源 | 脚本状态 |
 |---|---|---|---|
 | NVIDIA | nvidia-smi 可识别的数据中心卡和消费卡 | `nvidia-smi` | 已适配 |
-| 华为昇腾 | 910B、910C | `npu-smi` | 已适配 |
+| AMD | Radeon PRO W7900D-48G | `rocm-smi` + `/sys/class/drm` | 已适配 |
+| 华为昇腾 | 910B、910C、950DT | `npu-smi` | 已适配 |
 | 天数智芯 | BIV100、BIV150、MRV100、TGV200 | `ixsmi` | 已适配 |
 | 摩尔线程 | S5000 | `mthreads-gmi` | 已适配 |
 | 沐曦 | MC550 | `mx-smi` | 已适配 |
 | 昆仑芯 | P800 | `xpu-smi` | 已适配 |
-| 海光 DCU | BW1000/DCU | `/sys/class/drm` + `hwmon` | 已适配 |
-| 清微 | TX81 | `tsm_smi` | 已适配 |
+| 海光 DCU | BW1000、BW1100 | `/sys/class/drm` + `hwmon` | 已适配 |
+| 清微 | TX81/TX8110 | `tsm_smi` | 已适配 |
 | 燧原 | S60 | `efsmi` | 已适配 |
 | 平头哥 | PPU-ZW810E | `ppu-smi` | 已适配脚本；暂无 OTel 配置片段 |
 | 曦望 | S2 | `pt_smi` | 已适配脚本；暂无 OTel 配置片段 |
-| 寒武纪 | MLU590 | 待确认 | 暂未适配 |
+| 寒武纪 | MLU590 | `cnmon` | 已适配脚本；暂无 OTel 配置片段 |
+
+采集端当前同步版本 `1.1.14`，仅依赖 Python 3.6+ 标准库。`gpu_info_exporter.py` 暴露 `gpu_*`（默认 `:21001/metrics`），`host_info_exporter.py` 暴露 `node_*`（默认 `:21002/metrics`）。
 
 ## 部署拓扑
 
@@ -68,6 +71,8 @@ flowchart LR
 | `gpu_memory_used_bytes` | bytes | 显存已用 |
 | `gpu_memory_free_bytes` | bytes | 显存空闲，可选 |
 | `gpu_power_usage_watts` | watts | 当前功耗 |
+| `gpu_process_occupied` | 0/1 | 卡上是否有计算进程（采集脚本链路） |
+| `gpu_process_count` | count | 卡上计算进程数（采集脚本链路） |
 | `gpu_state` | vendor-specific | 健康状态/错误状态，可选 |
 
 统一标签：
@@ -102,8 +107,13 @@ gpu-metrics-normalizer/
 │       └── enflame-s60.yaml
 ├── collectors/
 │   └── gpu_info/
+│       ├── gpu_info_exporter.py
+│       ├── host_info_exporter.py
 │       ├── main_server_monitor.py
 │       ├── gpu_model_mapping.py
+│       ├── gpu_process.py
+│       ├── deploy/            # 安装、systemd、卸载
+│       ├── scripts/           # 校验与打包
 │       ├── env.example
 │       └── <vendor>/*_info.py
 ├── examples/
@@ -177,20 +187,27 @@ gpu-metrics-normalizer/
 
 ## 可选：主机侧 JSON 采集器
 
-`collectors/gpu_info` 提供了一组轻量脚本，可以在 GPU 节点本机运行：
+`collectors/gpu_info` 提供了一套完整的主机侧采集组件，可以在 GPU 节点本机运行：
 
 ```bash
 cd collectors/gpu_info
+
+# 只调试单厂商
 python3 nvidia/nvidia_gpu_info.py --json
-python3 suiyuan/enflame_s60_info.py --json
+python3 cambricon/cambricon_mlu590_info.py --json
+
+# 启动 Prometheus exporter（:21001 / :21002）
+GPU_INFO_PORT=21001 HOST_INFO_PORT=21002 bash install.sh
 ```
 
-也可以使用主服务自动探测厂商并周期上报：
+也可以使用主服务自动探测厂商并周期上报（兼容历史 JSON 接收端）：
 
 ```bash
 cp env.example env.conf
 python3 main_server_monitor.py
 ```
+
+采集端口、配置项和厂商支持范围见 [collectors/gpu_info/README.md](collectors/gpu_info/README.md)。
 
 开源版默认不会输出 SN、UUID、unique_id、主板序列号等资产唯一标识。如确实需要在内部环境做资产级定位，可显式设置：
 
